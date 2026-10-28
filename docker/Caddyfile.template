@@ -1,0 +1,64 @@
+# Caddyfile FrankenPHP untuk OJS. Template: entrypoint render sekali
+# saat container start (envsubst ${MAX_UPLOAD_SIZE_CADDY}).
+# Single site di :80; TLS diakhiri proxy di depan (mirror setup nginx).
+
+{
+	auto_https off
+	servers {
+		trusted_proxies static 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+	}
+}
+
+:80 {
+	root * /app
+
+	encode zstd gzip
+
+	request_body {
+		max_size ${MAX_UPLOAD_SIZE_CADDY}
+	}
+
+	# HTTPS detection behind TLS-terminating proxy (mirror nginx map).
+	map {http.request.header.X-Forwarded-Proto} {franken_https} {
+		default off
+		https on
+	}
+
+	# File internal OJS tidak boleh diakses langsung (mirror nginx deny).
+	@denyPaths path_regexp ^/(cache|registry|files)(/|$)
+	handle @denyPaths {
+		respond "Forbidden" 403
+	}
+	@denyVendor path_regexp ^/lib/pkp/lib/vendor/.*\.php$
+	handle @denyVendor {
+		respond "Forbidden" 403
+	}
+	@denyDot path_regexp /\.
+	handle @denyDot {
+		respond "Forbidden" 403
+	}
+	@denyConfig path /config.inc.php
+	handle @denyConfig {
+		respond "Forbidden" 403
+	}
+
+	# Satu-satunya handle yang serve. Rewrite di sini agar deny di atas
+	# selalu lihat path asli. OJS restful_urls butuh PATH_INFO:
+	# /journal/article/view/123 -> /index.php/journal/article/view/123,
+	# lalu php_server split .php jadi SCRIPT_NAME + PATH_INFO.
+	handle {
+		@pretty {
+			not file {path}
+			not path /index.php /index.php/*
+			not path *.php
+		}
+		rewrite @pretty /index.php{uri}
+		php_server {
+			env HTTPS {franken_https}
+		}
+	}
+
+	log {
+		output stdout
+	}
+}

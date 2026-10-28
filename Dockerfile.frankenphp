@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+
+# Cangkang FrankenPHP untuk OJS: runtime saja, code di-mount dari host.
+# Bootstrap (composer install, npm build) jalan di entrypoint saat start,
+# hanya kalau vendor/build output belum ada. Deploy = git pull + restart.
+FROM dunglas/frankenphp:1-php8.3
+
+# Extensi = setara image nginx (gd mysqli pdo_mysql intl zip bcmath exif
+# ftp opcache) + pcntl. mbstring/xml/session sudah bawaan image.
+RUN install-php-extensions \
+        gd \
+        mysqli \
+        pdo_mysql \
+        intl \
+        zip \
+        bcmath \
+        exif \
+        ftp \
+        pcntl \
+        opcache \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        gettext-base \
+        git \
+        unzip \
+    && rm -rf /var/lib/apt/lists/* /tmp/*
+
+# Composer untuk bootstrap saat start (dipakai entrypoint).
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+# PHP config (sama dengan image nginx)
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
+COPY docker/php/security.ini /usr/local/etc/php/conf.d/security.ini
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+
+# Caddyfile template (render saat container start oleh entrypoint)
+COPY docker/Caddyfile.template /etc/frankenphp/Caddyfile.template
+
+COPY docker/entrypoint-frankenphp.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+WORKDIR /app
+EXPOSE 80
+
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
