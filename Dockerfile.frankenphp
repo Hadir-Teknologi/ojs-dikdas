@@ -19,8 +19,10 @@ RUN install-php-extensions \
         pcntl \
         opcache \
     && apt-get update && apt-get install -y --no-install-recommends \
+        cron \
         gettext-base \
         git \
+        supervisor \
         unzip \
     && rm -rf /var/lib/apt/lists/* /tmp/*
 
@@ -36,6 +38,12 @@ RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 # Caddyfile template (render saat container start oleh entrypoint)
 COPY docker/Caddyfile.template /etc/frankenphp/Caddyfile.template
 
+# Supervisor menjalankan tiga proses: frankenphp (web), cron, queue worker.
+COPY docker/supervisord-frankenphp.conf /etc/supervisor/conf.d/ojs.conf
+
+# Scheduler OJS tiap menit.
+COPY --chmod=644 docker/cron.d/ojs-frankenphp /etc/cron.d/ojs
+
 COPY docker/entrypoint-frankenphp.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
@@ -43,4 +51,4 @@ WORKDIR /app
 EXPOSE 80
 
 ENTRYPOINT ["entrypoint.sh"]
-CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
+CMD ["supervisord", "-c", "/etc/supervisor/conf.d/ojs.conf"]

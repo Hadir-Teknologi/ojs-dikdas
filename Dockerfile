@@ -14,6 +14,7 @@ FROM php:8.3-fpm
 RUN apt-get update && apt-get install -y --no-install-recommends \
         nginx \
         supervisor \
+        cron \
         gettext-base \
         git \
         unzip \
@@ -67,6 +68,9 @@ COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.templa
 
 # Supervisor
 COPY docker/supervisord.conf /etc/supervisor/conf.d/ojs.conf
+
+# Scheduler OJS tiap menit.
+COPY --chmod=644 docker/cron.d/ojs-nginx /etc/cron.d/ojs
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \

@@ -1,0 +1,5 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Scheduler OJS. flock -n mencegah tumpang tindih kalau satu run lewat 1 menit.
+* * * * * www-data cd /var/www/html && /usr/bin/flock -n /tmp/ojs-scheduler.lock /usr/local/bin/php lib/pkp/tools/scheduler.php run >/dev/null 2>&1
