@@ -18,10 +18,44 @@
 		max_size ${MAX_UPLOAD_SIZE_CADDY}
 	}
 
-	# HTTPS detection behind TLS-terminating proxy (mirror nginx map).
+	# Security headers (temuan ZAP: 10038 CSP, 10020 clickjacking,
+	# 10021 nosniff, 10035 HSTS, 10037 X-Powered-By, 10063 Permissions-Policy,
+	# 90004 COOP/CORP). Dikirim di level site supaya respons 403 ikut kena.
+	header {
+		# expose_php=Off tidak cukup: kalau PHP tetap kirim, strip di sini.
+		-X-Powered-By
+		-Server
+
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		# same-origin memblokir situs lain meng-embed gambar/PDF dari sini.
+		# Ganti "cross-origin" kalau ada embedding lintas domain ke hosting ini.
+		Cross-Origin-Resource-Policy "same-origin"
+		# COEP sengaja tidak di-set: require-corp mematahkan GTM dan aset
+		# eksternal lain. Nilai lain tidak menghilangkan alert ZAP 90004.
+
+		# HSTS tetap dikirim walau container lihat http: TLS berakhir di
+		# Cloudflare/Traefik, browser hanya menyimpan HSTS dari respons https.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+		# CSP OJS harus longgar: tema memakai script inline + Google Tag
+		# Manager, plugin memuat CKEditor/MathJax/jQuery dari CDN.
+		# 'unsafe-eval' dibutuhkan CKEditor. Tanpa ini halaman blank.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' https:; form-action 'self' https:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+	}
+
+	# HTTPS detection. Traefik menimpa X-Forwarded-Proto jadi "http" karena
+	# entryPoint-nya web (TLS berakhir di Cloudflare), jadi header itu tidak
+	# bisa dipercaya: OJS force_ssl akan redirect terus (loop) dan
+	# pkp.context.apiBaseUrl jadi http:// (mixed content).
+	# HTTPS_DEFAULT=on (produksi) mengabaikan header. on/off di-set entrypoint
+	# dari ASSUME_HTTPS.
 	map {http.request.header.X-Forwarded-Proto} {franken_https} {
-		default off
 		https on
+		default ${HTTPS_DEFAULT}
 	}
 
 	# File internal OJS tidak boleh diakses langsung (mirror nginx deny).

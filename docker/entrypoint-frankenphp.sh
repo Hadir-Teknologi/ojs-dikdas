@@ -19,6 +19,9 @@ CONFIG="$APP_ROOT/config.inc.php"
 : "${FORCE_SSL:=Off}"
 : "${MAX_UPLOAD_SIZE:=20m}"
 : "${SKIP_COMPOSER:=0}"
+# on = semua request dianggap https (TLS berakhir di Cloudflare/Traefik).
+# set off hanya kalau container diakses langsung via http (tes lokal).
+: "${ASSUME_HTTPS:=on}"
 
 # OJS 3.5 memakai Laravel Encrypter: app_key HARUS 'base64:' + 32 byte
 # mentah untuk cipher aes-256-*. Kalau kosong/salah panjang, semua
@@ -42,12 +45,23 @@ to_bytes() {
         *) echo "$1" ;;
     esac
 }
-export MAX_UPLOAD_SIZE_CADDY
+export MAX_UPLOAD_SIZE_CADDY HTTPS_DEFAULT
 MAX_UPLOAD_SIZE_CADDY=$(to_bytes "$MAX_UPLOAD_SIZE")
-envsubst '${MAX_UPLOAD_SIZE_CADDY}' \
+HTTPS_DEFAULT=$([ "$ASSUME_HTTPS" = "on" ] && echo on || echo off)
+envsubst '${MAX_UPLOAD_SIZE_CADDY} ${HTTPS_DEFAULT}' \
     < /etc/frankenphp/Caddyfile.template \
     > /etc/frankenphp/Caddyfile
-echo "entrypoint: Caddyfile render, max_body=$(to_bytes "$MAX_UPLOAD_SIZE")B"
+echo "entrypoint: Caddyfile render, max_body=$(to_bytes "$MAX_UPLOAD_SIZE")B https_default=$HTTPS_DEFAULT"
+
+# Cookie Secure hanya saat trafik datang lewat https. Di produksi TLS ada
+# di Cloudflare/Traefik, jadi browser melihat https dan flag ini valid.
+# Tes lokal http (ASSUME_HTTPS=off) tidak boleh kena, session jadi hilang.
+COOKIE_INI=/usr/local/etc/php/conf.d/zz-cookie-secure.ini
+if [ "$HTTPS_DEFAULT" = "on" ]; then
+    echo "session.cookie_secure = 1" > "$COOKIE_INI"
+else
+    rm -f "$COOKIE_INI"
+fi
 
 # Bootstrap composer vendor kalau kosong. Tiga project terpisah.
 # SKIP_COMPOSER=1 untuk skip (misal vendor di-mount prebuilt).
